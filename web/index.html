@@ -250,13 +250,16 @@
       <div class="modal-head">
         <div>
           <h2 id="modelModalTitle">TinyASR language packs</h2>
-          <p>Each pack is about 30 to 38 MB. Together they cover 75 languages and 94 language and script variants.</p>
+          <p>Each pack is about 30 to 38 MB. Together they cover 75 languages and 94 language and script variants. The default pack is enough to start; add individual packs or all missing packs here.</p>
         </div>
         <button class="icon-btn" type="button" data-close-model aria-label="Close model manager">×</button>
       </div>
       <div id="supportStatus" class="support-row"></div>
-      <div class="modal-search">
-        <input id="packSearch" type="search" placeholder="Search languages or codes…" autocomplete="off">
+      <div class="modal-tools">
+        <div class="modal-search">
+          <input id="packSearch" type="search" placeholder="Search languages or codes…" autocomplete="off">
+        </div>
+        <button id="downloadAllPacks" class="btn btn-secondary btn-small" type="button">Download all missing</button>
       </div>
       <div id="packList" class="pack-list"></div>
     </div>

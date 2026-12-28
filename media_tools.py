@@ -312,7 +312,7 @@ def cut_media(media_id, start, end, mode="audio"):
 
 def slugify_filename(name, default="media"):
     name = Path(name or "").name
-    name = re.sub(r"[^A-Za-z0-9._ -]+", "_", name).strip(" ._")
+    name = re.sub(r"[^\w. -]+", "_", name).strip(" ._")
     if not name:
         name = default
     return name[:120]

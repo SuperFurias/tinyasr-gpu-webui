@@ -159,7 +159,8 @@ SUPPORT = {
     "tinylid": ("tinylid.bin.gz", "tinylid.bin", 3.7),
 }
 
-DEFAULT_PACKS = ["en-es-it-pt", "en-ru-uk"]
+DEFAULT_PACK = "en-es-it-pt"
+DEFAULT_PACKS = [DEFAULT_PACK]
 
 # The GPU manifest maps each language code to one pack for hash lookup.
 # Packs whose names list a shared language still accept it on CPU, but the

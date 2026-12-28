@@ -84,6 +84,16 @@ def update_job(job_id, **fields):
         job["updated_at"] = now()
 
 
+def update_active_job(job_id, **fields):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or job.get("status") == "cancelled":
+            return False
+        job.update(fields)
+        job["updated_at"] = now()
+        return True
+
+
 def get_job(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
@@ -131,7 +141,7 @@ def resolve_language_and_pack(language, preferred_pack=None, backend="cpu"):
         return None, None
     if backend == "gpu":
         gpu_pack, gpu_code = model_store.gpu_pack_for_language(language)
-        if gpu_pack:
+        if gpu_pack and model_store.is_pack_downloaded(gpu_pack):
             return gpu_pack, gpu_code
     order = []
     if preferred_pack and preferred_pack in model_store.PACKS:
@@ -175,7 +185,7 @@ def words_to_text(words):
 def append_piece(job_id, words, offset):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
-        if not job:
+        if not job or job.get("status") == "cancelled":
             return
         segs = job.setdefault("segments", [])
         ws = []
@@ -255,7 +265,8 @@ def run_gpu_job(job_id, media, pack, language, start, end):
     total_duration = float(end - start) if (start is not None and end is not None) else float(media["duration"])
     tmp_wav = None
     try:
-        update_job(job_id, status="running", message="Preparing audio for GPU…", progress=0.03, indeterminate=True)
+        if not update_active_job(job_id, status="running", message="Preparing audio for GPU…", progress=0.03, indeterminate=True):
+            return
         audio = UPLOADS_DIR / media_id / "audio.wav"
         if start is not None and end is not None:
             tmp_wav = UPLOADS_DIR / media_id / f"job-{job_id}.wav"
@@ -265,7 +276,8 @@ def run_gpu_job(job_id, media, pack, language, start, end):
             input_wav = audio
         if not model_store.is_pack_downloaded(pack):
             raise RuntimeError(f"Model pack '{pack}' is not downloaded")
-        update_job(job_id, message="Running TinyASR on GPU (CUDA)…", progress=0.1, indeterminate=True)
+        if not update_active_job(job_id, message="Running TinyASR on GPU (CUDA)…", progress=0.1, indeterminate=True):
+            return
         payload, backend_label = gpu_backend.run_gpu(input_wav, model_store.pack_path(pack), language)
         with JOBS_LOCK:
             current = JOBS.get(job_id)
@@ -276,7 +288,7 @@ def run_gpu_job(job_id, media, pack, language, start, end):
         duration = float(payload.get("duration_s") or total_duration)
         speed = (duration / elapsed) if elapsed > 0 else 0.0
         partial = " ".join(s["text"] for s in segments[-2:])
-        update_job(
+        update_active_job(
             job_id,
             status="done",
             progress=1.0,
@@ -295,7 +307,7 @@ def run_gpu_job(job_id, media, pack, language, start, end):
             current = JOBS.get(job_id)
             if current and current.get("status") == "cancelled":
                 return
-        update_job(job_id, status="error", error=str(exc), message=str(exc), indeterminate=False)
+        update_active_job(job_id, status="error", error=str(exc), message=str(exc), indeterminate=False)
     finally:
         if tmp_wav:
             try:
@@ -324,7 +336,8 @@ def run_transcribe_job(
     offset = float(start) if start is not None else 0.0
     total_duration = float(end - start) if (start is not None and end is not None) else float(media["duration"])
     try:
-        update_job(job_id, status="running", message="Preparing audio for TinyASR…", progress=0.0, backend="CPU", indeterminate=False)
+        if not update_active_job(job_id, status="running", message="Preparing audio for TinyASR…", progress=0.0, backend="CPU", indeterminate=False):
+            return
         media_tools.make_raw_f32(media_id, f32_path, start, end)
 
         model_path = model_store.pack_path(pack)
@@ -368,7 +381,8 @@ def run_transcribe_job(
         if context.get("context_score") is not None:
             cmd += ["--context-score", str(context["context_score"])]
 
-        update_job(job_id, status="running", message="Transcribing…", progress=0.01)
+        if not update_active_job(job_id, status="running", message="Transcribing…", progress=0.01):
+            return
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -381,6 +395,12 @@ def run_transcribe_job(
         )
         with JOBS_LOCK:
             PROCS[job_id] = proc
+            cancelled = (JOBS.get(job_id) or {}).get("status") == "cancelled"
+        if cancelled:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
 
         non_json = []
         for raw_line in proc.stdout:
@@ -397,15 +417,16 @@ def run_transcribe_job(
                 fields = {
                     "language": event.get("language"),
                     "auto": event.get("auto"),
-                    "warning": event.get("warning"),
                     "duration": event.get("duration"),
                 }
+                if event.get("warning"):
+                    fields["warning"] = event.get("warning")
                 if event.get("detected") is not None:
                     fields["detected"] = event.get("detected")
-                update_job(job_id, **fields)
+                update_active_job(job_id, **fields)
             elif kind == "progress":
                 frac = float(event.get("fraction") or 0.0)
-                update_job(
+                update_active_job(
                     job_id,
                     progress=max(0.0, min(0.99, frac if frac < 1.0 else 0.99)),
                     position=event.get("position"),
@@ -414,7 +435,7 @@ def run_transcribe_job(
             elif kind == "piece":
                 append_piece(job_id, event.get("words") or [], offset)
             elif kind == "done":
-                update_job(
+                update_active_job(
                     job_id,
                     status="done",
                     progress=1.0,
@@ -425,7 +446,7 @@ def run_transcribe_job(
                     message=f"Done · {event.get('speed', 0):.1f}× realtime (CPU)",
                 )
             elif kind == "error":
-                update_job(
+                update_active_job(
                     job_id,
                     status="error",
                     indeterminate=False,
@@ -440,11 +461,11 @@ def run_transcribe_job(
             return
         if returncode != 0 and status != "error":
             tail = " | ".join(non_json[-4:]) if non_json else f"tinyasr-cli exited with code {returncode}"
-            update_job(job_id, status="error", error=tail[:800], message=tail[:800])
+            update_active_job(job_id, status="error", error=tail[:800], message=tail[:800])
         elif status == "running":
-            update_job(job_id, status="done", progress=1.0, message="Done")
+            update_active_job(job_id, status="done", progress=1.0, message="Done")
     except Exception as exc:
-        update_job(job_id, status="error", indeterminate=False, error=str(exc), message=str(exc))
+        update_active_job(job_id, status="error", indeterminate=False, error=str(exc), message=str(exc))
     finally:
         try:
             f32_path.unlink()
@@ -637,6 +658,12 @@ def transcribe():
         return error(f"No downloaded TinyASR pack contains the language '{requested_language}'.")
     if not model_store.is_pack_downloaded(pack):
         return error(f"Model pack '{pack}' is not downloaded yet.")
+    warning = None
+    if backend == "gpu":
+        gpu_pack, _ = model_store.gpu_pack_for_language(language)
+        if gpu_pack and gpu_pack != pack:
+            backend = "cpu"
+            warning = f"{gpu_pack} pack not downloaded; used CPU"
     for key in ("vad", "para", "tinylid"):
         if not model_store.is_support_downloaded(key):
             return error("Model support files are missing. Download the pack again.")
@@ -664,6 +691,8 @@ def transcribe():
         pack=pack,
         language=language,
         backend=backend,
+        backend_requested=raw_backend,
+        warning=warning,
         beam=beam,
         threads=threads,
         range={"start": round(start, 3), "end": round(end, 3)} if start is not None else None,

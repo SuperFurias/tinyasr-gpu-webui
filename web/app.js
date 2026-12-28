@@ -50,6 +50,7 @@ const state = {
   backend: 'gpu',
   target: null,
   modelJobs: {},
+  modelBulkActive: false,
   modelModalOpen: false,
   drawScheduled: false,
   uploadBusy: false,
@@ -68,7 +69,7 @@ function cacheEls() {
     'langSelect', 'backendSelect', 'beamSelect', 'threadsSelect', 'detectBtn', 'transcribeBtn', 'hotwordsInput', 'contextTitle',
     'contextDesc', 'contextCaption', 'contextScore', 'transcriptBody', 'targetLang', 'translateBtn',
     'translationResult', 'exportTxt', 'exportSrt', 'exportVtt', 'exportJson', 'copyTranscript', 'modelModal',
-    'supportStatus', 'packSearch', 'packList', 'toasts',
+    'supportStatus', 'packSearch', 'downloadAllPacks', 'packList', 'toasts',
   ];
   for (const id of ids) els[id] = document.getElementById(id);
 }
@@ -386,6 +387,7 @@ function renderPackList() {
 function renderModelModal() {
   if (!state.models) return;
   els.supportStatus.innerHTML = supportBadgesHtml();
+  updateDownloadAllButton();
   renderPackList();
 }
 
@@ -415,13 +417,76 @@ async function refreshModels() {
   renderLanguageSelect();
   updateEngineStatus();
   updateActionButtons();
+  updateDownloadAllButton();
   if (state.modelModalOpen) renderModelModal();
+}
+
+function updateDownloadAllButton() {
+  const button = els.downloadAllPacks;
+  if (!button) return;
+  const packs = (state.models && state.models.packs) || [];
+  const missing = packs.filter((pack) => !pack.downloaded);
+  const running = Object.values(state.modelJobs).filter((job) => job && job.status === 'running').length;
+  if (!packs.length || !missing.length) {
+    button.textContent = packs.length ? 'All packs downloaded' : 'Download all missing';
+    button.disabled = true;
+    return;
+  }
+  if (state.modelBulkActive) {
+    button.textContent = `Downloading all… (${missing.length} left)`;
+    button.disabled = true;
+    return;
+  }
+  button.textContent = running ? `Download remaining (${missing.length})` : `Download all missing (${missing.length})`;
+  button.disabled = false;
+}
+
+async function downloadAllPacks() {
+  if (state.modelBulkActive || !state.models) return;
+  const targets = state.models.packs.filter((pack) => !pack.downloaded && !(state.modelJobs[pack.id] && state.modelJobs[pack.id].status === 'running'));
+  if (!targets.length) {
+    if (!state.models.packs.some((pack) => !pack.downloaded)) toast('All packs are already downloaded.', 'info', 2600);
+    updateDownloadAllButton();
+    return;
+  }
+  state.modelBulkActive = true;
+  updateDownloadAllButton();
+  let ok = 0;
+  let failed = 0;
+  for (const pack of targets) {
+    if (state.models.packs.some((item) => item.id === pack.id && item.downloaded)) {
+      ok += 1;
+      continue;
+    }
+    downloadPack(pack.id);
+    await new Promise((resolve) => {
+      const poll = () => {
+        const record = state.modelJobs[pack.id];
+        if (!record || record.status !== 'running') {
+          resolve();
+          return;
+        }
+        window.setTimeout(poll, 250);
+      };
+      poll();
+    });
+    const record = state.modelJobs[pack.id];
+    if (record && record.status === 'done') ok += 1;
+    else failed += 1;
+    updateDownloadAllButton();
+  }
+  try { await refreshModels(); } catch (_) { /* ignore */ }
+  state.modelBulkActive = false;
+  updateDownloadAllButton();
+  if (failed) toast(`Downloaded ${ok} pack${ok === 1 ? '' : 's'}, ${failed} failed`, 'error', 5000);
+  else toast(`Downloaded ${ok} pack${ok === 1 ? '' : 's'}. All selected packs are ready.`, 'ok', 3500);
 }
 
 async function downloadPack(packId) {
   if (state.modelJobs[packId] && state.modelJobs[packId].status === 'running') return;
   state.modelJobs[packId] = { jobId: null, status: 'running', progress: 0, message: 'Starting…' };
   updatePackRow(packId);
+  updateDownloadAllButton();
   try {
     const response = await postJson('/api/models/download', { pack: packId });
     state.modelJobs[packId] = { jobId: response.job_id, status: 'running', progress: 0, message: 'Queued' };
@@ -430,6 +495,7 @@ async function downloadPack(packId) {
   } catch (exc) {
     state.modelJobs[packId] = { jobId: null, status: 'error', progress: 0, message: exc.message };
     updatePackRow(packId);
+    updateDownloadAllButton();
     toast(exc.message, 'error');
   }
 }
@@ -442,6 +508,7 @@ function pollModelJob(packId, jobId) {
       if (record.jobId !== jobId) return;
       state.modelJobs[packId] = { jobId, status: job.status, progress: job.progress || 0, message: job.message || job.error || '' };
       updatePackRow(packId);
+      updateDownloadAllButton();
       if (['done', 'error', 'cancelled'].includes(job.status)) {
         if (job.status === 'done') {
           await refreshModels();
@@ -651,7 +718,7 @@ function renderFileHeader(meta) {
   document.title = `${meta.name} · TinyASR Studio`;
   const chips = [];
   chips.push(`<span class="meta-chip ${meta.has_video ? 'kind-video' : 'kind-audio'}">${meta.has_video ? 'Video' : 'Audio'}</span>`);
-  chips.push(`<span class="meta-chip">${fmtTime(meta.duration, 0)}${meta.duration % 1 >= 0.05 ? '.' + Math.floor((meta.duration % 1) * 10) : ''}</span>`);
+  chips.push(`<span class="meta-chip">${fmtTime(meta.duration, 1)}</span>`);
   if (meta.size_human) chips.push(`<span class="meta-chip">${escapeHtml(meta.size_human)}</span>`);
   const ext = (meta.name || '').split('.').pop();
   const formatLabel = ext && ext.length <= 5 && ext !== meta.name ? ext.toUpperCase() : (meta.format_name ? String(meta.format_name).split(',')[0].toUpperCase() : '');
@@ -1027,8 +1094,11 @@ function setSelection(start, end) {
 }
 
 function applySelectionInputs() {
-  const a = parseTime(els.selStartInput.value);
-  const b = parseTime(els.selEndInput.value);
+  const rawStart = els.selStartInput.value.trim();
+  const rawEnd = els.selEndInput.value.trim();
+  if (!rawStart || !rawEnd) return;
+  const a = parseTime(rawStart);
+  const b = parseTime(rawEnd);
   if (a === null || b === null) {
     toast('Use time like 0:05.2 or 12.5 seconds.', 'warn', 3000);
     updateSelectionUI();
@@ -1139,7 +1209,8 @@ function updateTranscriptHeader() {
     const speed = job.speed ? ` · ${Number(job.speed).toFixed(1)}× realtime` : '';
     const range = job.range ? ` · selection ${fmtTime(job.range.start, 1)} to ${fmtTime(job.range.end, 1)}` : '';
     const backend = job.backend ? ` · ${String(job.backend).toUpperCase().includes('CUDA') ? 'GPU' : 'CPU'}` : '';
-    status.textContent = `${language}${backend} · ${segs.length} segment${segs.length === 1 ? '' : 's'}${speed}${range}`;
+    const warning = job.warning ? ` · ${job.warning}` : '';
+    status.textContent = `${language}${backend} · ${segs.length} segment${segs.length === 1 ? '' : 's'}${speed}${range}${warning}`;
     status.classList.add('ok');
   }
 }
@@ -1731,6 +1802,7 @@ function bindEvents() {
     if (event.key === 'Escape' && state.modelModalOpen) closeModelModal();
   });
   els.packSearch.addEventListener('input', renderPackList);
+  els.downloadAllPacks.addEventListener('click', downloadAllPacks);
   els.packList.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-action]');
     if (!button) return;

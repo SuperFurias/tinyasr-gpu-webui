@@ -110,21 +110,23 @@ def ensure_model(pack_id):
 
 
 def choose_pack(language, requested_pack=None, backend="cpu"):
+    gpu_pack = gpu_code = None
     if backend == "gpu":
         gpu_pack, gpu_code = model_store.gpu_pack_for_language(language)
-        if gpu_pack:
-            return gpu_pack, gpu_code
     if requested_pack and requested_pack in model_store.PACKS:
         code = model_store.resolve_language_code(language, requested_pack)
         if code:
             return requested_pack, code
+    if backend == "gpu" and gpu_pack and model_store.is_pack_downloaded(gpu_pack):
+        return gpu_pack, gpu_code
     pack = model_store.find_pack_for_language(language)
-    if not pack:
-        return None, None
-    code = model_store.resolve_language_code(language, pack)
-    if not code:
-        return None, None
-    return pack, code
+    if pack:
+        code = model_store.resolve_language_code(language, pack)
+        if code:
+            return pack, code
+    if backend == "gpu" and gpu_pack:
+        return gpu_pack, gpu_code
+    return None, None
 
 
 def run_cpu(wav_path, raw_path, pack, language, args):
@@ -247,6 +249,10 @@ def run_file(source, args, backend):
         else:
             language = args.language
         pack, code = choose_pack(language, args.model, backend)
+        if backend == "gpu" and args.backend == "gpu" and not args.model:
+            gpu_pack, gpu_code = model_store.gpu_pack_for_language(language)
+            if gpu_pack:
+                pack, code = gpu_pack, gpu_code
         if not pack:
             raise RuntimeError(
                 f"No downloaded TinyASR pack contains the language '{language}'. Run --list-packs."
@@ -381,6 +387,9 @@ def main(argv):
     if not args.inputs:
         print("No input files. Drag audio/video files onto Transcribe.bat, or pass paths as arguments.")
         print("For the full interface, run Start TinyASR Studio.bat.")
+        return 1
+    if args.model and args.model not in model_store.PACKS:
+        print(f"Unknown TinyASR pack '{args.model}'. Run with --list-packs to see available packs.")
         return 1
     formats = {f.strip().lower() for f in args.formats.split(",") if f.strip()}
     unknown = formats - {"txt", "srt", "vtt", "json"}

@@ -1,6 +1,7 @@
 param(
     [switch]$CpuOnly,
     [switch]$SkipModels,
+    [switch]$AllModels,
     [switch]$SkipDeps
 )
 
@@ -99,11 +100,19 @@ if (-not (Test-Path "bin\ffmpeg.exe") -or -not (Test-Path "bin\ffprobe.exe")) {
 }
 
 if (-not $SkipModels) {
-    Write-Host "Downloading and verifying all 37 language packs"
-    & $python scripts\download_models.py
+    if ($AllModels) {
+        Write-Host "Downloading and verifying all 37 language packs"
+        & $python scripts\download_models.py --all
+    } else {
+        Write-Host "Downloading and verifying the default language pack (English / Spanish / Italian / Portuguese)"
+        & $python scripts\download_models.py
+    }
     if ($LASTEXITCODE -ne 0) { throw "Model download or verification failed." }
 }
 
 Write-Host ""
 Write-Host "Setup complete."
+if (-not $SkipModels -and -not $AllModels) {
+    Write-Host "The English / Spanish / Italian / Portuguese pack is ready. Open Models in the web UI to add more packs."
+}
 Write-Host "Run Start TinyASR Studio.bat, then open http://127.0.0.1:8765"

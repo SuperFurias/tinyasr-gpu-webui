@@ -11,7 +11,7 @@ A local browser interface for TinyASR speech recognition on Windows. It runs on 
 - Click a segment timestamp to seek. Word spans highlight as the media plays.
 - Check segments in the transcript, then translate the checked text or export it.
 - Switch backend in the UI: `GPU (CUDA)` or `CPU`.
-- Manage model packs in the Models panel. Setup downloads all 37 packs and verifies their SHA-256 hashes against `models_manifest.json`.
+- Manage model packs in the Models panel. Setup downloads only the default English / Spanish / Italian / Portuguese pack and verifies its SHA-256 hash against `models_manifest.json`. Download individual packs or all missing packs from the Models panel.
 
 ## Requirements
 
@@ -38,9 +38,9 @@ The setup script:
 2. Clones the TinyASR source and builds `bin\tinyasr-cli.exe`.
 3. Clones `pfrankov/tinyasr-gpu` at commit `2c09164fa82a1f4d982386d607ae66af60fe6073`, applies `patches\tinyasr-gpu-timed-output.patch`, and builds `bin\tinyasr-gpu.exe` with the `cli,cuda` features.
 4. Downloads FFmpeg into `bin\`.
-5. Runs `scripts\download_models.py`, which downloads and verifies all 37 language packs.
+5. Runs `scripts\download_models.py`, which downloads and verifies the default language pack (`en-es-it-pt`). Add `-AllModels` to download all 37 packs during setup.
 
-Expect roughly 1.5 GB of model downloads, 330 MB for FFmpeg, and the Rust build cache. Allow several minutes.
+Expect roughly 50 MB of model downloads by default, 330 MB for FFmpeg, and the Rust build cache. Allow several minutes.
 
 Options:
 
@@ -48,7 +48,10 @@ Options:
 # Build only the CPU CLI. The GPU option stays unavailable.
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -CpuOnly
 
-# Skip the 37 model packs. The Models panel can download them later.
+# Download all 37 language packs during setup.
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -AllModels
+
+# Skip model downloads. Add packs later from the Models panel.
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -SkipModels
 ```
 
@@ -66,12 +69,14 @@ The UI defaults to the English, Spanish, Italian and Portuguese pack (`en-es-it-
 
 TinyASR uses separate model packs instead of one 75-language file. The 37 packs cover 75 languages and 94 language and script codes. Each pack is about 30 to 38 MB compressed and is stored uncompressed in `models\tinyasr\`.
 
-The setup script downloads all packs from the official model repository:
+The setup script downloads only the default `en-es-it-pt` pack and the three support files. Use `scripts\setup.ps1 -AllModels`, `scripts\download_models.py --all`, or `scripts\download_models.py --packs ja,ko,zh` to fetch more from the command line. In the web UI, the Models panel can download one pack at a time or every missing pack.
+
+Packs come from the official model repository:
 
 - https://huggingface.co/TelegramMessenger/TinyASR
 - https://github.com/dkaraush/tinyasr (models at revision `fe093cb214523821999dc66caca0a5ba0d87c07e`)
 
-`scripts\download_models.py` verifies each `.tzf` file against the SHA-256 values in `models_manifest.json`. The 37 packs and support files are about 1.45 GB uncompressed.
+`scripts\download_models.py` verifies each downloaded `.tzf` file against the SHA-256 values in `models_manifest.json`. All 37 packs and support files are about 1.45 GB uncompressed.
 
 ## Command line
 
@@ -103,6 +108,8 @@ Translation is the one online step. The Translate panel sends the checked transc
 The official `dkaraush/tinyasr` Rust runtime is CPU-only. GPU mode uses the separate `pfrankov/tinyasr-gpu` runtime, which runs the encoder and decoder on NVIDIA CUDA devices. This repository pins that project to commit `2c09164fa82a1f4d982386d607ae66af60fe6073` and applies `patches\tinyasr-gpu-timed-output.patch`. The patch adds `timed_segments` and `words` to the native CLI JSON output so the web UI can show word timing.
 
 On short clips, CPU can finish faster than GPU because CUDA startup costs more than the decode. GPU mode is meant for longer recordings and for keeping the CPU free.
+
+The GPU CLI maps shared languages to one model pack for hash verification. English requires `en-ru-uk` and Bengali requires `bn`. The default `en-es-it-pt` pack covers Spanish, Italian and Portuguese on GPU. If `en-ru-uk` is not downloaded, English jobs use CPU automatically with `en-es-it-pt`; download `en-ru-uk` from the Models panel to run English on GPU.
 
 If `GPU (CUDA)` is disabled in the UI, check `http://127.0.0.1:8765/api/health` for `gpu_available` and `gpu_reason`, then rerun setup. The CUDA DLLs must be in a CUDA 12 toolkit directory or on `PATH`.
 

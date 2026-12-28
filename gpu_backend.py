@@ -95,22 +95,27 @@ def _align_words(text, words, offset, join_all):
     if len(tokens) == len(words):
         chosen = tokens
     else:
-        chosen = []
-        cursor = 0
-        for word in words:
-            target = _norm_token(str(word.get("text", "")))
-            found = None
-            for idx in range(cursor, len(tokens)):
-                if _norm_token(tokens[idx]) == target and target:
-                    found = idx
-                    break
-            if found is None:
-                chosen.append(str(word.get("text", "")))
-            else:
-                chosen.append(tokens[found])
-                cursor = found + 1
-        if cursor != len(tokens):
-            return []
+        whole = _norm_token(text)
+        joined = _norm_token("".join(str(word.get("text", "")) for word in words))
+        if (join_all or len(tokens) == 1) and whole and joined == whole:
+            chosen = [str(word.get("text", "")) for word in words]
+        else:
+            chosen = []
+            cursor = 0
+            for word in words:
+                target = _norm_token(str(word.get("text", "")))
+                found = None
+                for idx in range(cursor, len(tokens)):
+                    if _norm_token(tokens[idx]) == target and target:
+                        found = idx
+                        break
+                if found is None:
+                    chosen.append(str(word.get("text", "")))
+                else:
+                    chosen.append(tokens[found])
+                    cursor = found + 1
+            if cursor != len(tokens):
+                return []
     for word, token in zip(words, chosen):
         start = max(0.0, float(word.get("start", 0.0)) + offset)
         end = max(start, float(word.get("end", 0.0)) + offset)
