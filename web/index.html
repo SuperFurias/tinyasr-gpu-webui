@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TinyASR Studio</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <rect x="4" y="13" width="3" height="6" rx="1.5" fill="currentColor"/>
+            <rect x="9" y="8" width="3" height="16" rx="1.5" fill="currentColor"/>
+            <rect x="14" y="4" width="3" height="24" rx="1.5" fill="currentColor"/>
+            <rect x="19" y="9" width="3" height="14" rx="1.5" fill="currentColor"/>
+            <rect x="24" y="12" width="3" height="8" rx="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">TinyASR Studio</div>
+          <div class="brand-sub">TinyASR <span class="dot">·</span> 75 languages <span class="dot">·</span> local CPU and CUDA</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="engineStatus" class="status-pill status-loading">Loading…</span>
+        <button id="openModels" class="btn btn-secondary btn-small" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/><path d="M3 12.5 12 17l9-4.5M3 17l9 4.5L21 17" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/></svg>
+          Models
+        </button>
+      </div>
+    </header>
+
+    <main class="app-grid">
+      <aside class="sidebar">
+        <section class="panel upload-panel">
+          <div class="panel-head">
+            <h2>Upload</h2>
+            <span class="hint">audio or video</span>
+          </div>
+          <button id="dropzone" class="dropzone" type="button" aria-label="Upload an audio or video file">
+            <span class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span class="drop-title">Drop a file here</span>
+            <span class="drop-sub">or click to browse</span>
+            <span class="drop-formats">MP3 · WAV · M4A · FLAC · MP4 · MOV · MKV · WebM</span>
+          </button>
+          <input id="fileInput" type="file" accept="audio/*,video/*,.mkv,.m4a,.flac,.opus,.ogg" hidden>
+          <div id="uploadProgress" class="upload-progress hidden">
+            <div class="progress-meta"><span id="uploadLabel">Uploading…</span><span id="uploadPct">0%</span></div>
+            <div class="progress-track"><div id="uploadBar" class="progress-fill progress-upload"></div></div>
+          </div>
+        </section>
+
+        <section class="panel library-panel">
+          <div class="panel-head">
+            <h2>Library</h2>
+            <span id="mediaCount" class="count-badge">0</span>
+          </div>
+          <div id="mediaList" class="media-list"></div>
+        </section>
+
+        <section class="privacy-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M8 10V7a4 4 0 1 1 8 0v3" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
+          <div>
+            <strong>Private by default.</strong>
+            Transcription runs locally with TinyASR on CPU or CUDA. Only text you explicitly translate is sent online.
+          </div>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <section class="panel preview-panel">
+          <div class="panel-head preview-head">
+            <div class="preview-title-wrap">
+              <h2 id="fileName">No file selected</h2>
+              <div id="fileMeta" class="meta-row"></div>
+            </div>
+            <div id="fileActions" class="head-actions"></div>
+          </div>
+
+          <div id="mediaPreview" class="media-frame empty">
+            <div class="empty-state">
+              <div class="empty-wave" aria-hidden="true">
+                <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <p>Upload an audio or video file to preview it here.</p>
+            </div>
+          </div>
+
+          <div class="wave-section">
+            <div class="wave-head">
+              <div class="wave-title">Waveform</div>
+              <div class="wave-controls">
+                <button id="playBtn" class="btn btn-icon" type="button" title="Play / pause" aria-label="Play or pause" disabled>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
+                </button>
+                <button id="playSelBtn" class="btn btn-ghost btn-small" type="button" disabled>Play selection</button>
+                <span class="divider"></span>
+                <button id="zoomOut" class="btn btn-icon btn-small" type="button" title="Zoom out" aria-label="Zoom out" disabled>−</button>
+                <button id="zoomIn" class="btn btn-icon btn-small" type="button" title="Zoom in" aria-label="Zoom in" disabled>+</button>
+                <button id="zoomReset" class="btn btn-ghost btn-small" type="button" disabled>Fit</button>
+              </div>
+            </div>
+            <div class="wave-wrap">
+              <canvas id="waveform" height="180" aria-label="Audio waveform. Drag to select a time range."></canvas>
+              <div id="waveTooltip" class="wave-tooltip hidden"></div>
+            </div>
+            <div class="selection-controls">
+              <div class="range-fields">
+                <label>Start <input id="selStartInput" type="text" placeholder="0:00.0" spellcheck="false" autocomplete="off" disabled></label>
+                <span class="range-dash">to</span>
+                <label>End <input id="selEndInput" type="text" placeholder="0:00.0" spellcheck="false" autocomplete="off" disabled></label>
+                <button id="clearSelBtn" class="btn btn-ghost btn-small" type="button" disabled>Clear</button>
+              </div>
+              <div class="range-actions">
+                <button id="transcribeSelBtn" class="btn btn-secondary btn-small" type="button" disabled>Transcribe selection</button>
+                <button id="cutAudioBtn" class="btn btn-secondary btn-small" type="button" disabled>Cut audio</button>
+                <button id="cutVideoBtn" class="btn btn-secondary btn-small" type="button" disabled>Cut video</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="progressCard" class="progress-card hidden">
+            <div class="progress-top"><span id="progressLabel">Working…</span><span id="progressPct">0%</span></div>
+            <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+            <div class="progress-bottom">
+              <span id="progressDetail"></span>
+              <button id="cancelJobBtn" class="btn btn-danger btn-small hidden" type="button">Cancel</button>
+            </div>
+          </div>
+
+          <div id="clips" class="clips hidden"></div>
+        </section>
+
+        <section class="panel transcript-panel">
+          <div class="panel-head transcript-head">
+            <div class="transcript-title">
+              <h2>Transcript</h2>
+              <span id="transcriptStatus" class="status-text">No transcript yet</span>
+            </div>
+            <div class="head-actions">
+              <button id="selectAllBtn" class="btn btn-ghost btn-small" type="button" disabled>Select all</button>
+              <button id="selectNoneBtn" class="btn btn-ghost btn-small" type="button" disabled>None</button>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <label class="field">
+              <span>Language pack</span>
+              <select id="packSelect"></select>
+            </label>
+            <label class="field">
+              <span>Language</span>
+              <select id="langSelect"></select>
+            </label>
+            <label class="field field-sm">
+              <span>Backend</span>
+              <select id="backendSelect"></select>
+            </label>
+            <label class="field field-sm">
+              <span>Beam</span>
+              <select id="beamSelect">
+                <option value="1">1 · fastest</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4 · balanced</option>
+                <option value="6">6</option>
+                <option value="8">8 · best</option>
+              </select>
+            </label>
+            <label class="field field-sm">
+              <span>Threads</span>
+              <select id="threadsSelect">
+                <option value="0" selected>Auto</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="4">4</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+            <div class="settings-actions">
+              <button id="detectBtn" class="btn btn-secondary" type="button" disabled>Detect</button>
+              <button id="transcribeBtn" class="btn btn-primary" type="button" disabled>Transcribe</button>
+            </div>
+          </div>
+
+          <details class="advanced">
+            <summary>Advanced · context bias &amp; hotwords</summary>
+            <div class="advanced-grid">
+              <label class="field">
+                <span>Hotwords</span>
+                <input id="hotwordsInput" type="text" placeholder="Names, brands, jargon (comma separated)" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Context title</span>
+                <input id="contextTitle" type="text" placeholder="Video / chat title" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Context description</span>
+                <input id="contextDesc" type="text" placeholder="Description or bio" autocomplete="off">
+              </label>
+              <label class="field">
+                <span>Context caption</span>
+                <input id="contextCaption" type="text" placeholder="Caption" autocomplete="off">
+              </label>
+              <label class="field field-sm">
+                <span>Bias score</span>
+                <input id="contextScore" type="number" min="0" max="5" step="0.1" value="1.5">
+              </label>
+            </div>
+          </details>
+
+          <div id="transcriptBody" class="transcript-body"></div>
+
+          <div class="translate-box">
+            <div class="translate-head">
+              <div>
+                <h3>Translate</h3>
+                <span class="hint">Online · text only</span>
+              </div>
+              <div class="translate-actions">
+                <select id="targetLang" aria-label="Target language"></select>
+                <button id="translateBtn" class="btn btn-secondary" type="button" disabled>Translate selected</button>
+              </div>
+            </div>
+            <div id="translationResult" class="translation-result hidden"></div>
+          </div>
+
+          <div class="export-row">
+            <span class="export-label">Export</span>
+            <button id="exportTxt" class="btn btn-ghost btn-small" type="button" disabled>TXT</button>
+            <button id="exportSrt" class="btn btn-ghost btn-small" type="button" disabled>SRT</button>
+            <button id="exportVtt" class="btn btn-ghost btn-small" type="button" disabled>VTT</button>
+            <button id="exportJson" class="btn btn-ghost btn-small" type="button" disabled>JSON</button>
+            <span class="spacer"></span>
+            <button id="copyTranscript" class="btn btn-ghost btn-small" type="button" disabled>Copy transcript</button>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <div id="modelModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modelModalTitle">
+    <div class="modal-backdrop" data-close-model></div>
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <div>
+          <h2 id="modelModalTitle">TinyASR language packs</h2>
+          <p>Each pack is about 30 to 38 MB. Together they cover 75 languages and 94 language and script variants.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-model aria-label="Close model manager">×</button>
+      </div>
+      <div id="supportStatus" class="support-row"></div>
+      <div class="modal-search">
+        <input id="packSearch" type="search" placeholder="Search languages or codes…" autocomplete="off">
+      </div>
+      <div id="packList" class="pack-list"></div>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

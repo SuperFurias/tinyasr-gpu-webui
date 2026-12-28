@@ -1,0 +1,94 @@
+diff --git a/src/bin/tinyasr.rs b/src/bin/tinyasr.rs
+index 6ddc1a3..cf27323 100644
+--- a/src/bin/tinyasr.rs
++++ b/src/bin/tinyasr.rs
+@@ -141,10 +141,17 @@ async fn run() -> Result<(), String> {
+                     .map_err(problem)?;
+                 let processing_s = processing.elapsed().as_secs_f64();
+                 if jsonl {
++                    let timed_segments: Vec<_> = result.timed_segments.iter().map(|seg| serde_json::json!({
++                        "text": seg.text, "start": seg.start, "end": seg.end,
++                    })).collect();
++                    let words: Vec<_> = result.words.iter().map(|word| serde_json::json!({
++                        "text": word.text, "start": word.start, "end": word.end,
++                    })).collect();
+                     let record = serde_json::json!({
+                         "file":file.file_name().unwrap_or_default().to_string_lossy(),
+                         "duration_s":pcm.duration(),"processing_s":processing_s,"text":result.text,"backend":asr.backend(),
+                         "empty_ranges_s":result.empty_ranges_s,"segments":result.segments,
++                        "timed_segments":timed_segments,"words":words,
+                         "review_windows":result.review_windows,"boundary_checks":result.boundary_checks,
+                         "compute_s":result.compute_time.as_secs_f64(),"feature_s":result.feature_time.as_secs_f64(),"elapsed_s":start.elapsed().as_secs_f64(),
+                     });
+diff --git a/src/quality/mod.rs b/src/quality/mod.rs
+index 57785fb..b6d4f39 100644
+--- a/src/quality/mod.rs
++++ b/src/quality/mod.rs
+@@ -63,12 +63,28 @@ fn speaker_gaps(turns: &[SpeakerTurn]) -> Result<Vec<[u32; 2]>, String> {
+     Ok(gaps)
+ }
+ 
++#[derive(Debug, Clone)]
++pub struct TimedWord {
++    pub text: String,
++    pub start: f64,
++    pub end: f64,
++}
++
++#[derive(Debug, Clone)]
++pub struct TimedSegment {
++    pub text: String,
++    pub start: f64,
++    pub end: f64,
++}
++
+ /// Statistics and text from one isolated recording. The segment count and
+ /// silence intervals always describe the first-pass clock.
+ #[derive(Debug)]
+ pub struct Transcript {
+     pub text: String,
+     pub segments: usize,
++    pub timed_segments: Vec<TimedSegment>,
++    pub words: Vec<TimedWord>,
+     pub empty_ranges_s: Vec<[f64; 2]>,
+     pub review_windows: usize,
+     pub boundary_checks: usize,
+@@ -305,6 +321,8 @@ impl FileRecognizer {
+         }
+         let mut text = String::new();
+         let mut empty_ranges_s = Vec::new();
++        let mut timed_segments = Vec::new();
++        let mut words = Vec::new();
+         for (row, span) in parts.iter().zip(&first) {
+             if row.text.is_empty() {
+                 empty_ranges_s.push([span.start(), span.end()]);
+@@ -313,11 +331,29 @@ impl FileRecognizer {
+                     text.push(' ')
+                 }
+                 text.push_str(&row.text);
++                timed_segments.push(TimedSegment {
++                    text: row.text.clone(),
++                    start: span.start(),
++                    end: span.end(),
++                });
++                for word in &row.words {
++                    if let Some(piece) = row.text.get(word.from..word.to) {
++                        if !piece.is_empty() {
++                            words.push(TimedWord {
++                                text: piece.to_string(),
++                                start: word.start,
++                                end: word.end,
++                            });
++                        }
++                    }
++                }
+             }
+         }
+         Ok(Transcript {
+             text,
+             segments: first.len(),
++            timed_segments,
++            words,
+             review_windows,
+             boundary_checks,
+             empty_ranges_s,

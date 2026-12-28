@@ -1,0 +1,12 @@
+/bin/
+/models/
+/uploads/
+/Temp/
+/python/
+/tinyasr-src/
+/tinyasr-gpu/
+/tinyasr-cli/target/
+/.venv/
+/__pycache__/
+*.pyc
+.env
