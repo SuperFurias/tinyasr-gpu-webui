@@ -109,7 +109,11 @@ def ensure_model(pack_id):
         model_store.download_pack(pack_id, _download_progress(name))
 
 
-def choose_pack(language, requested_pack=None):
+def choose_pack(language, requested_pack=None, backend="cpu"):
+    if backend == "gpu":
+        gpu_pack, gpu_code = model_store.gpu_pack_for_language(language)
+        if gpu_pack:
+            return gpu_pack, gpu_code
     if requested_pack and requested_pack in model_store.PACKS:
         code = model_store.resolve_language_code(language, requested_pack)
         if code:
@@ -242,7 +246,7 @@ def run_file(source, args, backend):
             language = det["language"]
         else:
             language = args.language
-        pack, code = choose_pack(language, args.model)
+        pack, code = choose_pack(language, args.model, backend)
         if not pack:
             raise RuntimeError(
                 f"No downloaded TinyASR pack contains the language '{language}'. Run --list-packs."

@@ -60,7 +60,7 @@ Start TinyASR Studio.bat
 
 The batch file starts `server.py` in a minimized console and opens `http://127.0.0.1:8765/`. If the browser does not open, visit that address. Close the minimized `TinyASR Studio Server` window to stop the server.
 
-The UI defaults to the Italian, Spanish and Portuguese pack (`en-es-it-pt`). The header shows the active backend and the number of downloaded packs. Use the Backend selector to switch between GPU CUDA and CPU. Use the Language selector to choose a language; the matching pack is selected automatically.
+The UI defaults to the English, Spanish, Italian and Portuguese pack (`en-es-it-pt`). The header shows the active backend and the number of downloaded packs. Use the Backend selector to switch between GPU CUDA and CPU. Use the Language selector to choose a language; the matching pack is selected automatically.
 
 ## Models
 

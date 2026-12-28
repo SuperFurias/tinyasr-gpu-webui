@@ -120,12 +120,12 @@ PACKS = {
     "bg-sr-hr-bs-sl-mk": (["bg", "sr", "sr_latn", "hr", "bs", "sl", "mk"], 35.1),
     "bn": (["bn"], 34.2),
     "el": (["el"], 34.2),
-    "en-es-it-pt": (["es", "it", "pt"], 30.7),
-    "en-km": (["km"], 28.7),
+    "en-es-it-pt": (["en", "es", "it", "pt"], 30.7),
+    "en-km": (["en", "km"], 28.7),
     "en-ru-uk": (["en", "ru", "uk"], 31.9),
     "fa": (["fa"], 34.2),
     "fr-de": (["fr", "de"], 30.8),
-    "gu-bn-pa-si-or-as": (["gu", "pa", "si", "or", "as"], 36.5),
+    "gu-bn-pa-si-or-as": (["gu", "bn", "pa", "si", "or", "as"], 36.5),
     "he": (["he"], 36.0),
     "hi-mr-ur": (["hi", "hi-Deva", "mr", "mr-Deva", "ur"], 30.4),
     "hu-fi-et": (["hu", "fi", "et"], 36.0),
@@ -161,6 +161,23 @@ SUPPORT = {
 
 DEFAULT_PACKS = ["en-es-it-pt", "en-ru-uk"]
 
+# The GPU manifest maps each language code to one pack for hash lookup.
+# Packs whose names list a shared language still accept it on CPU, but the
+# GPU CLI must receive the pack named in its manifest.
+GPU_PACK_OVERRIDES = {"en": "en-ru-uk", "bn": "bn"}
+
+
+def gpu_pack_for_language(language):
+    if not language:
+        return None, None
+    base = language.lower().split("-")[0].split("_")[0]
+    pack_id = GPU_PACK_OVERRIDES.get(base)
+    if pack_id and pack_id in PACKS:
+        code = resolve_language_code(language, pack_id) or resolve_language_code(base, pack_id)
+        if code:
+            return pack_id, code
+    return None, None
+
 
 def base_codes(codes):
     out = []
@@ -172,8 +189,6 @@ def base_codes(codes):
 
 
 def pack_label(pack_id):
-    if pack_id == "en-es-it-pt":
-        return "Italian / Spanish / Portuguese"
     codes = base_codes(PACKS[pack_id][0])
     return " / ".join(LANGUAGE_NAMES.get(c, c.upper()) for c in codes)
 

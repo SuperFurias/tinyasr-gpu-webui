@@ -126,9 +126,13 @@ def detect_media_language(media, packs=None, threads=0):
     return gpu_backend.detect_language(wav, bases, threads)
 
 
-def resolve_language_and_pack(language, preferred_pack=None):
+def resolve_language_and_pack(language, preferred_pack=None, backend="cpu"):
     if not language:
         return None, None
+    if backend == "gpu":
+        gpu_pack, gpu_code = model_store.gpu_pack_for_language(language)
+        if gpu_pack:
+            return gpu_pack, gpu_code
     order = []
     if preferred_pack and preferred_pack in model_store.PACKS:
         order.append(preferred_pack)
@@ -626,9 +630,9 @@ def transcribe():
         if not detection.get("language"):
             return error("No speech was detected in the first 30 seconds. Choose a language manually.")
         detected = detection
-        pack, language = resolve_language_and_pack(detection["language"], requested_pack)
+        pack, language = resolve_language_and_pack(detection["language"], requested_pack, backend)
     else:
-        pack, language = resolve_language_and_pack(requested_language, requested_pack)
+        pack, language = resolve_language_and_pack(requested_language, requested_pack, backend)
     if not pack or not language:
         return error(f"No downloaded TinyASR pack contains the language '{requested_language}'.")
     if not model_store.is_pack_downloaded(pack):

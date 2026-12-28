@@ -199,7 +199,23 @@ function resolveKnownLanguage(lang) {
 }
 
 function syncPackForLanguage(lang) {
-  const pack = downloadedPacks().find((item) => item.languages.includes(lang));
+  if (!lang || lang === 'auto') return;
+  const base = String(lang).toLowerCase().split('-')[0].split('_')[0];
+  let pack = null;
+  if (state.backend === 'gpu') {
+    if (base === 'en') pack = downloadedPacks().find((item) => item.id === 'en-ru-uk');
+    else if (base === 'bn') pack = downloadedPacks().find((item) => item.id === 'bn');
+  }
+  if (!pack) {
+    const current = selectedPack();
+    if (current && current.languages.includes(lang)) pack = current;
+  }
+  if (!pack) pack = downloadedPacks().find((item) => item.languages.includes(lang));
+  if (!pack) {
+    pack = downloadedPacks().find((item) =>
+      item.languages.some((code) => code.toLowerCase().split('-')[0].split('_')[0] === base)
+    );
+  }
   if (!pack) return;
   state.packId = pack.id;
   localStorage.setItem('tinyasr.pack.v2', pack.id);
@@ -1735,6 +1751,7 @@ function bindEvents() {
   els.backendSelect.addEventListener('change', () => {
     state.backend = els.backendSelect.value;
     localStorage.setItem('tinyasr.backend.v2', state.backend);
+    if (state.language !== 'auto') syncPackForLanguage(state.language);
     updateEngineStatus();
     updateActionButtons();
   });
